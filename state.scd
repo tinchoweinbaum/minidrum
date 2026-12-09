@@ -31,12 +31,15 @@ Patterns, step buttons, and track rows are built dynamically from ~app[\tracks].
 		existing[\label] = spec[\label] ? existing[\label];
 		existing[\color] = spec[\color] ? existing[\color];
 		existing[\defaults] = spec[\defaults] ? existing[\defaults];
+		existing[\params] = spec[\params] ? existing[\params];
 	} {
 		~app[\tracks].add((
 			name: name,
+			kind: \synth,
 			label: spec[\label] ? name.asString.toUpper,
 			color: spec[\color] ? Color.fromHexString("E8A838"),
-			defaults: spec[\defaults] ? ()
+			defaults: spec[\defaults] ? (),
+			params: spec[\params] ? []
 		));
 		pattern = Array.fill(~app[\steps], { 0 });
 		spec[\initialSteps] !? { |indices|
@@ -48,6 +51,12 @@ Patterns, step buttons, and track rows are built dynamically from ~app[\tracks].
 		};
 		~app[\patterns][name] = pattern;
 	};
+	~app[\refreshTracks].value;
+};
+
+~app[\clearSteps] = {
+	~app[\patterns].valuesDo { |pattern| pattern.fill(0) };
+	~app[\refreshTracks].value;
 };
 
 ~app[\step] = 0;
@@ -57,19 +66,7 @@ Patterns, step buttons, and track rows are built dynamically from ~app[\tracks].
 ~app[\statusText] = "STOPPED";
 ~app[\closing] = false;
 
-~app[\theme] = \dark;
-~app[\themes] = IdentityDictionary.new;
-~app[\themes][\dark] = (
-	window: Color.fromHexString("16161A"),
-	panel: Color.fromHexString("2A2A32"),
-	text: Color.fromHexString("F2F2F4"),
-	muted: Color.fromHexString("9A9AA6"),
-	stepOff: Color.fromHexString("2E2E36"),
-	downbeatOff: Color.fromHexString("3C3C4A"),
-	playhead: Color.fromHexString("F4F4F6"),
-	onText: Color.fromHexString("1A1A1E")
-);
-~app[\themes][\light] = (
+~app[\colors] = (
 	window: Color.fromHexString("F4F1EA"),
 	panel: Color.fromHexString("E4DDD2"),
 	text: Color.fromHexString("1C1C22"),
@@ -146,7 +143,7 @@ Patterns, step buttons, and track rows are built dynamically from ~app[\tracks].
 	~app[\statusText] = text;
 };
 ~app[\syncTestButton] = {};
-~app[\paintPlayhead] = {};
-~app[\paintTheme] = {};
-~app[\applyTheme] = {};
+~app[\refreshTracks] = {};
+~app[\closeEditors] = {};
+~app[\closeDialogs] = {};
 ~app[\shutdown] = {};

@@ -1,272 +1,178 @@
 /*
-gui.scd — Native window.
-
-This file only reads and writes ~app. SynthDef, MIDIIn, and TempoClock live
-in the other modules. Slider moves store resonator values and forward them
-with .set; they do not build DSP.
-
-The window is created on AppClock. main.scd loads this file from the server
-boot routine, and Qt rejects view creation on that thread. Updates that can
-arrive from the MIDI clock or the test routine (playhead, status, test
-button) are deferred the same way.
+gui.scd — Sequencer window. Only the track grid is rebuilt on an import,
+removal or instrument reload; the clock and audio nodes keep running.
 */
+(
+var app = ~app, gui = app[\gui], colors = app[\colors];
+// MIDI and buffer callbacks may arrive off AppClock, even during a reload.
+var onUI = { |func| { if (app[\session].notNil) { func.value } }.defer };
 
-~app[\paintPlayhead] = {
-	var theme = ~app[\themes][~app[\theme]];
-	var activeStep = ~app[\step];
-	~app[\gui][\playhead] !? { |heads|
-		heads.do { |view, i|
-			var active = i == activeStep;
-			view.background = if (active) {
-				theme[\playhead]
-			} {
-				if ((i % 4) == 0) { theme[\downbeatOff] } { theme[\stepOff] }
-			};
-			view.stringColor = if (active) { theme[\window] } { theme[\muted] };
-		};
-	};
-};
-
-~app[\updatePlayhead] = { |step|
-	{
-		~app[\paintPlayhead].value;
-	}.defer;
-};
-
-~app[\updateStatus] = { |text|
-	~app[\statusText] = text;
-	{
-		~app[\gui][\status] !? { |view| view.string = ~app[\statusText] };
-	}.defer;
-};
-
-~app[\syncTestButton] = {
-	{
-		~app[\gui][\testButton] !? { |btn|
-			btn.value = if (~app[\testMode] == true) { 1 } { 0 };
-		};
-	}.defer;
-};
-
-~app[\paintTheme] = {
-	var name = ~app[\theme];
-	var theme = ~app[\themes][name];
-	var gui = ~app[\gui];
-	var win = gui[\window];
-	var pal;
-
-	if (win.isNil or: { win.isClosed }) { ^nil };
-
-	// Palette stays on this window. QtGUI.palette is the IDE theme; leave it.
-	pal = if (name == \dark) { QPalette.dark } { QPalette.light };
-	pal.window = theme[\window];
-	pal.windowText = theme[\text];
-	pal.button = theme[\panel];
-	pal.buttonText = theme[\text];
-	pal.base = theme[\panel];
-	pal.baseText = theme[\text];
-	pal.highlight = theme[\playhead];
-	pal.highlightText = theme[\window];
-	win.view.background = theme[\window];
+app[\styleWindow] = { |win|
+	var pal = QPalette.light;
+	pal.window = colors[\window];
+	pal.windowText = colors[\text];
+	pal.button = colors[\panel];
+	pal.buttonText = colors[\text];
+	pal.base = colors[\window];
+	pal.baseText = colors[\text];
+	pal.highlight = colors[\playhead];
+	pal.highlightText = colors[\window];
 	win.view.palette = pal;
+	win.background = colors[\window];
+};
 
-	gui[\title] !? { |view| view.stringColor = theme[\text] };
-	gui[\status] !? { |view|
-		view.stringColor = theme[\text];
-		view.string = ~app[\statusText];
-	};
-	gui[\sections] !? { |views| views.do { |view| view.stringColor = theme[\muted] } };
-	gui[\readouts] !? { |views| views.do { |view| view.stringColor = theme[\text] } };
-	gui[\trackLabels] !? { |views|
-		views.do { |pair| pair[\view].stringColor = pair[\color] };
-	};
-
-	~app[\tracks].do { |tr|
-		var row = gui[\buttons][tr[\name]];
-		row !? {
-			row.do { |btn, i|
-				var val = btn.value;
-				var off = if ((i % 4) == 0) { theme[\downbeatOff] } { theme[\stepOff] };
-				btn.states = [
-					["", theme[\onText], off],
-					["●", theme[\onText], tr[\color]]
-				];
-				btn.value = val;
+app[\updatePlayhead] = { |step|
+	onUI.value {
+		gui[\playhead].do { |view, i|
+			view.background = if (i == step) { colors[\playhead] } {
+				if ((i % 4) == 0) { colors[\downbeatOff] } { colors[\stepOff] }
 			};
+			view.stringColor = if (i == step) { colors[\window] } { colors[\muted] };
 		};
 	};
-
-	gui[\themeButton] !? { |btn|
-		btn.states = [[
-			if (name == \dark) { "LIGHT" } { "DARK" },
-			theme[\text],
-			theme[\panel]
-		]];
-	};
-	gui[\testButton] !? { |btn|
-		var val = btn.value;
-		btn.states = [
-			["TEST", theme[\text], theme[\panel]],
-			["STOP TEST", theme[\onText], theme[\playhead]]
-		];
-		btn.value = val;
-	};
-
-	~app[\paintPlayhead].value;
+};
+app[\updateStatus] = { |text|
+	app[\statusText] = text;
+	onUI.value { gui[\status] !? { |v| v.string = app[\statusText] } };
+};
+app[\syncTestButton] = {
+	onUI.value { gui[\testButton] !? { |b| b.value = app[\testMode].asInteger } };
 };
 
-// Safe from the MIDI thread. The theme button is already on AppClock.
-~app[\applyTheme] = {
-	{ ~app[\paintTheme].value }.defer;
-};
+onUI.value {
+	var margin = 16, labelW = 136, stepW = 32, gap = 4, rowH = 34;
+	var steps = app[\steps], gridW = ((stepW + gap) * steps) - gap;
+	var gridX = margin + labelW, width = gridX + gridW + margin + 16;
+	var tracksY = 96, tracksH = rowH * 6, resY = tracksY + tracksH + 10;
+	var win, scroll, content, confirm, fileDialog, buildRows, contextFor;
+	var info, hint = "Right-click a synth to edit its sound, or a sample to remove it.";
+	var label, button;
 
-{
-	var margin = 16, labelW = 78, stepW = 36, stepH = 28, gap = 4;
-	var steps = ~app[\steps];
-	var nTracks = ~app[\tracks].size;
-	var nSpecs = ~app[\resonatorSpecs].size;
-	var gridW = (stepW * steps) + (gap * (steps - 1));
-	var gridX = margin + labelW + 10;
-	var winW = gridX + gridW + margin;
-	var playTop = margin + 48;
-	var tracksTop = playTop + 28;
-	var resTop = tracksTop + (nTracks * 36) + 16;
-	var winH = resTop + 26 + (nSpecs * 44) + margin;
-	var font = Font(Font.defaultSansFace, 11);
-	var fontSmall = Font(Font.defaultSansFace, 9);
-	var fontTitle = Font(Font.defaultSansFace, 16);
-	var win, buttons, readouts, sections, trackLabels;
-	var mapSpec, normValue;
-
-	mapSpec = { |spec, norm|
-		var curved = norm.max(0.0001);
-		if (spec[\warp] == \exp) {
-			curved.linexp(0.0001, 1, spec[\min], spec[\max])
-		} {
-			norm.linlin(0, 1, spec[\min], spec[\max])
-		};
+	win = Window("minidrum", Rect(0, 0, width, resY + 36 + (app[\resonatorSpecs].size * 32))
+		.center_(Window.availableBounds.center), false);
+	gui[\window] = win;
+	app[\styleWindow].value(win);
+	label = { |parent, rect, text, size = 10|
+		StaticText(parent, rect).string_(text).stringColor_(colors[\text])
+			.font_(Font(Font.defaultSansFace, size))
 	};
-	normValue = { |spec, val|
-		if (spec[\warp] == \exp) {
-			val.explin(spec[\min], spec[\max], 0.0001, 1)
-		} {
-			val.linlin(spec[\min], spec[\max], 0, 1)
-		};
+	button = { |parent, rect, text, action|
+		Button(parent, rect).states_([[text, colors[\text], colors[\panel]]]).action_(action)
 	};
 
-	win = Window("minidrum", Rect(80, 60, winW, winH));
-	buttons = IdentityDictionary.new;
-	readouts = List.new;
-	sections = List.new;
-	trackLabels = List.new;
+	label.value(win, Rect(margin, 8, 155, 34), "MINIDRUM", 17);
+	gui[\status] = label.value(win, Rect(margin + 156, 10, 145, 30), app[\statusText]);
+	button.value(win, Rect(width - 334, 12, 104, 28), "Add sample…", {
+		if (fileDialog.isNil) {
+			fileDialog = Dialog.openPanel({ |path|
+				fileDialog = nil;
+				if (app[\session].notNil) {
+					info.string = hint;
+					app[\addSample].value(path);
+				};
+			}, { fileDialog = nil });
+		};
+	});
 
-	~app[\gui][\window] = win;
-	~app[\gui][\buttons] = buttons;
-	~app[\gui][\readouts] = readouts;
-	~app[\gui][\sections] = sections;
-	~app[\gui][\trackLabels] = trackLabels;
-	~app[\gui][\playhead] = Array.fill(steps, { nil });
+	button.value(win, Rect(width - 224, 12, 104, 28), "Clear all steps…", {
+		if (confirm.isNil) {
+			confirm = Window("Clear all steps?", Rect(0, 0, 388, 114).center_(win.bounds.center), false);
+			app[\styleWindow].value(confirm);
+			label.value(confirm, Rect(16, 10, 362, 42), "Clear every step on all synth and sample tracks?");
+			button.value(confirm, Rect(154, 68, 96, 28), "Cancel", { confirm.close }).focus;
+			button.value(confirm, Rect(256, 68, 116, 28), "Clear all steps", {
+				app[\clearSteps].value;
+				confirm.close;
+			});
+			confirm.onClose = { confirm = nil };
+		};
+		confirm.front;
+	});
 
-	~app[\gui][\title] = StaticText(win, Rect(margin, margin, 200, 24))
-		.string_("MINIDRUM")
-		.font_(fontTitle)
-		.align_(\left);
-
-	~app[\gui][\status] = StaticText(win, Rect(margin + 200, margin + 4, 220, 20))
-		.string_(~app[\statusText])
-		.font_(font)
-		.align_(\left);
-
-	~app[\gui][\themeButton] = Button(win, Rect(winW - margin - 188, margin, 88, 28))
-		.font_(font)
-		.action_({
-			~app[\theme] = if (~app[\theme] == \dark) { \light } { \dark };
-			~app[\applyTheme].value;
-		});
-
-	~app[\gui][\testButton] = Button(win, Rect(winW - margin - 92, margin, 92, 28))
-		.font_(font)
+	gui[\testButton] = Button(win, Rect(width - 114, 12, 98, 28))
+		.states_([["TEST", colors[\text], colors[\panel]], ["STOP TEST", colors[\window], colors[\playhead]]])
+		.value_(app[\testMode].asInteger)
 		.action_({ |btn|
 			if (btn.value == 1) {
-				~app[\startTestClock].value;
+				app[\startTestClock].value;
 			} {
-				~app[\stopTestClock].value(false);
-				~app[\playing] = false;
-				~app[\updateStatus].value("STOPPED");
+				app[\stopTestClock].value(false);
+				app[\playing] = false;
+				app[\updateStatus].value("STOPPED");
 			};
 		});
+	info = label.value(win, Rect(margin, 44, width - (margin * 2), 22), hint);
+	info.stringColor = colors[\muted];
+	app[\sampleError] = { |message| onUI.value { info.string = message; info.toolTip = message } };
 
-	sections.add(
-		StaticText(win, Rect(margin, playTop - 2, labelW, 18))
-			.string_("STEP")
-			.font_(fontSmall)
-			.align_(\left)
-	);
+	label.value(win, Rect(margin, 72, labelW, 18), "TRACK / STEP", 9);
+	gui[\playhead] = Array.fill(steps, { |i|
+		label.value(win, Rect(gridX + (i * (stepW + gap)), 72, stepW, 18), (i + 1).asString, 9)
+			.align_(\center)
+	});
 
-	steps.do { |i|
-		var x = gridX + (i * (stepW + gap));
-		~app[\gui][\playhead][i] = StaticText(win, Rect(x, playTop, stepW, 16))
-			.string_((i + 1).asString)
-			.font_(fontSmall)
-			.align_(\center);
+	scroll = ScrollView(win, Rect(margin, tracksY, width - (margin * 2), tracksH))
+		.hasBorder_(false).hasHorizontalScroller_(false).background_(colors[\window]);
+	content = CompositeView(scroll, Rect(0, 0, labelW + gridW, 1));
+	contextFor = { |track|
+		if (track[\kind] == \sample) {
+			var remove = MenuAction("Remove sample", { app[\removeSample].value(track[\name]) });
+			{ |view| view.setContextMenuActions(remove) }
+		} {
+			{ |view|
+				view.mouseDownAction = { |v, x, y, mods, btn|
+					if (btn == 1) { app[\openEditor].value(track); true } { nil }
+				};
+			}
+		}
 	};
-
-	~app[\tracks].do { |tr, row|
-		var trackName = tr[\name];
-		var y = tracksTop + (row * 36);
-		var label = StaticText(win, Rect(margin, y + 4, labelW, stepH))
-			.string_(tr[\label])
-			.font_(font)
-			.align_(\left);
-		trackLabels.add((view: label, color: tr[\color]));
-		buttons[trackName] = Array.fill(steps, { |step|
-			var x = gridX + (step * (stepW + gap));
-			Button(win, Rect(x, y, stepW, stepH))
-				.font_(font)
-				.states_([
-					["", Color.black, Color.gray(0.3)],
-					["●", Color.black, tr[\color]]
-				])
-				.value_(~app[\patterns][trackName][step])
-				.action_({ |btn|
-					~app[\patterns][trackName][step] = btn.value;
-				});
-		});
+	buildRows = {
+		var origin = scroll.visibleOrigin;
+		content.removeAll;
+		content.bounds = Rect(0, 0, labelW + gridW, (app[\tracks].size * rowH).max(1));
+		gui[\buttons] = IdentityDictionary.new;
+		app[\tracks].do { |tr, row|
+			var name = tr[\name], y = row * rowH, context = contextFor.value(tr);
+			var caption = label.value(content, Rect(9, y, labelW - 13, 28), tr[\label]);
+			context.value(StaticText(content, Rect(0, y + 3, 4, 22)).background_(tr[\color]));
+			context.value(caption.toolTip_(tr[\label]));
+			gui[\buttons][name] = Array.fill(steps, { |i|
+				var off = if ((i % 4) == 0) { colors[\downbeatOff] } { colors[\stepOff] };
+				var b = Button(content, Rect(labelW + (i * (stepW + gap)), y, stepW, 28))
+					.states_([["", colors[\text], off], ["●", colors[\onText], tr[\color]]])
+					.value_(app[\patterns][name][i])
+					.action_({ |btn| app[\patterns][name][i] = btn.value });
+				context.value(b);
+				b
+			});
+		};
+		scroll.visibleOrigin = origin;
 	};
+	app[\refreshTracks] = { onUI.value(buildRows) };
+	buildRows.value;
 
-	sections.add(
-		StaticText(win, Rect(margin, resTop, 160, 18))
-			.string_("RESONATOR")
-			.font_(fontSmall)
-			.align_(\left)
-	);
-
-	~app[\resonatorSpecs].do { |spec, row|
-		var y = resTop + 26 + (row * 44);
-		var key = spec[\key];
-		var readout = StaticText(win, Rect(winW - margin - 88, y + 4, 88, 22))
-			.string_(spec[\format].value(~app[\resonator][key]))
-			.font_(font)
-			.align_(\right);
-		sections.add(
-			StaticText(win, Rect(margin, y + 4, labelW, 22))
-				.string_(spec[\label])
-				.font_(font)
-				.align_(\left)
-		);
-		readouts.add(readout);
-		Slider(win, Rect(gridX, y, gridW - 100, 28))
-			.orientation_(\horizontal)
-			.value_(normValue.value(spec, ~app[\resonator][key]))
-			.action_({ |sl|
-				var val = mapSpec.value(spec, sl.value);
-				~app[\resonator][key] = val;
-				~app[\synths][\resonator] !? { |syn| syn.set(key, val) };
-				readout.string = spec[\format].value(val);
+	label.value(win, Rect(margin, resY, 250, 22), "SHARED RESONATOR", 11);
+	app[\resonatorSpecs].do { |spec, row|
+		var key = spec[\key], y = resY + 27 + (row * 32), val = app[\resonator][key];
+		var range = ControlSpec(spec[\min], spec[\max], spec[\warp]);
+		var readout = label.value(win, Rect(width - margin - 88, y, 88, 24), spec[\format].value(val));
+		readout.align_(\right);
+		label.value(win, Rect(margin, y, labelW, 24), spec[\label], 9);
+		Slider(win, Rect(gridX, y + 2, gridW - 82, 20)).orientation_(\horizontal)
+			.value_(range.unmap(val)).action_({ |sl|
+				var newValue = range.map(sl.value);
+				app[\resonator][key] = newValue;
+				app[\synths][\resonator] !? { |syn| syn.set(key, newValue) };
+				readout.string = spec[\format].value(newValue);
 			});
 	};
 
-	win.onClose = { ~app[\shutdown].value(false) };
-	~app[\paintTheme].value;
+	app[\closeDialogs] = {
+		confirm !? { confirm.close };
+		fileDialog !? { fileDialog.invokeMethod(\reject) };
+	};
+	win.onClose = { app[\shutdown].value(false) };
+	app[\updatePlayhead].value(app[\step]);
 	win.front;
-}.defer;
+};
+)
