@@ -8,7 +8,9 @@ var waitFor = { |predicate, message|
 	check.value(predicate.value, message);
 };
 var button = { |win, text|
-	win.view.children.detect { |v| v.isKindOf(Button) and: { v.string == text } }
+	var result = win.view.children.detect { |v| v.isKindOf(Button) and: { v.string == text } };
+	check.value(result.notNil, "Button not found: " ++ text);
+	result
 };
 var confirmation = { Window.allWindows.detect { |w| w.name == "Clear all steps?" } };
 var app, win, before, defaults, sample, status = 0;
@@ -52,6 +54,7 @@ Routine({
 
 		button.value(win, "Clear all steps…").doAction;
 		button.value(confirmation.value, "Cancel").doAction;
+		waitFor.value({ confirmation.value.isNil }, "Cancel did not dismiss confirmation");
 		check.value(app[\patterns][sample[\name]][0] == 1, "Cancel cleared a sample step");
 		check.value(app[\patterns][\kick] == before[\kick], "Cancel cleared synth steps");
 		button.value(win, "Clear all steps…").doAction;
