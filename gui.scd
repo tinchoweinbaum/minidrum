@@ -68,6 +68,7 @@ onUI.value {
 				fileDialog = nil;
 				if (app[\session].notNil) {
 					info.string = hint;
+					info.toolTip = hint;
 					app[\addSample].value(path);
 				};
 			}, { fileDialog = nil });
@@ -114,9 +115,10 @@ onUI.value {
 	scroll = ScrollView(win, Rect(margin, tracksY, width - (margin * 2), tracksH))
 		.hasBorder_(false).hasHorizontalScroller_(false).background_(colors[\window]);
 	content = CompositeView(scroll, Rect(0, 0, labelW + gridW, 1));
-	contextFor = { |track|
+	contextFor = { |track, owner|
 		if (track[\kind] == \sample) {
 			var remove = MenuAction("Remove sample", { app[\removeSample].value(track[\name]) });
+			remove.setParent(owner);
 			{ |view| view.setContextMenuActions(remove) }
 		} {
 			{ |view|
@@ -132,8 +134,9 @@ onUI.value {
 		content.bounds = Rect(0, 0, labelW + gridW, (app[\tracks].size * rowH).max(1));
 		gui[\buttons] = IdentityDictionary.new;
 		app[\tracks].do { |tr, row|
-			var name = tr[\name], y = row * rowH, context = contextFor.value(tr);
+			var name = tr[\name], y = row * rowH;
 			var caption = label.value(content, Rect(9, y, labelW - 13, 28), tr[\label]);
+			var context = contextFor.value(tr, caption);
 			context.value(StaticText(content, Rect(0, y + 3, 4, 22)).background_(tr[\color]));
 			context.value(caption.toolTip_(tr[\label]));
 			gui[\buttons][name] = Array.fill(steps, { |i|
@@ -169,7 +172,8 @@ onUI.value {
 
 	app[\closeDialogs] = {
 		confirm !? { confirm.close };
-		fileDialog !? { fileDialog.invokeMethod(\reject) };
+		// Native file panels own their lifetime; the result callback checks
+		// this session before importing, even if main.scd was re-evaluated.
 	};
 	win.onClose = { app[\shutdown].value(false) };
 	app[\updatePlayhead].value(app[\step]);

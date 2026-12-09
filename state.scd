@@ -32,6 +32,7 @@ Patterns, step buttons, and track rows are built dynamically from ~app[\tracks].
 		existing[\color] = spec[\color] ? existing[\color];
 		existing[\defaults] = spec[\defaults] ? existing[\defaults];
 		existing[\params] = spec[\params] ? existing[\params];
+		~app[\refreshEditor].value(existing);
 	} {
 		~app[\tracks].add((
 			name: name,
@@ -55,7 +56,7 @@ Patterns, step buttons, and track rows are built dynamically from ~app[\tracks].
 };
 
 ~app[\clearSteps] = {
-	~app[\patterns].valuesDo { |pattern| pattern.fill(0) };
+	~app[\patterns].do { |pattern| pattern.fill(0) };
 	~app[\refreshTracks].value;
 };
 
@@ -144,6 +145,7 @@ Patterns, step buttons, and track rows are built dynamically from ~app[\tracks].
 };
 ~app[\syncTestButton] = {};
 ~app[\refreshTracks] = {};
+~app[\refreshEditor] = {};
 ~app[\closeEditors] = {};
 ~app[\closeDialogs] = {};
 ~app[\shutdown] = {};
