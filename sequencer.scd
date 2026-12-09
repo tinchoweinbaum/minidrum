@@ -6,6 +6,8 @@ run together: the test clock clears ~app[\playing], and MIDI Start/Continue
 stops the test clock.
 */
 
+var app = ~app;
+
 ~app[\triggerCurrentStep] = {
 	var step = ~app[\step];
 	var bus = ~app[\buses][\drum];
@@ -14,7 +16,11 @@ stops the test clock.
 	if (bus.notNil and: { group.notNil }) {
 		~app[\tracks].do { |tr|
 			if (~app[\patterns][tr[\name]][step] == 1) {
-				Synth.head(group, tr[\name], [\out, bus] ++ tr[\defaults].asPairs);
+				if(tr[\kind] == \sample) {
+					~app[\playSample].value(tr, group, bus);
+				} {
+					Synth.head(group, tr[\name], [\out, bus] ++ tr[\defaults].asPairs);
+				};
 			};
 		};
 	};
@@ -65,26 +71,30 @@ stops the test clock.
 
 ~app[\shutdown] = { |closeWindow = true|
 	var win;
-	if (~app[\closing] == true) { ^nil };
-	~app[\closing] = true;
-	~app[\playing] = false;
-	~app[\session] = nil;
-	~app[\stopTestClock].value(false);
-	~app[\onCmdPeriod] !? { |func| CmdPeriod.remove(func) };
-	~app[\onCmdPeriod] = nil;
-	MIDIIn.sysrt = nil;
-	~app[\synths][\resonator] !? { |node| node.free };
-	~app[\synths][\resonator] = nil;
-	~app[\groups][\voices] !? { |node| node.free };
-	~app[\groups][\voices] = nil;
-	~app[\buses][\drum] !? { |bus| bus.free };
-	~app[\buses][\drum] = nil;
-	win = ~app[\gui][\window];
-	~app[\gui][\window] = nil;
-	if (closeWindow and: { win.notNil and: { win.isClosed.not } }) {
-		// Clear the handler first so close does not call shutdown again.
-		win.onClose = nil;
-		win.close;
+	if(app[\session].notNil) {
+		app[\closing] = true;
+		app[\session] = nil;
+		app[\playing] = false;
+		app[\stopTestClock].value(false);
+		app[\onCmdPeriod] !? { |func| CmdPeriod.remove(func) };
+		app[\onCmdPeriod] = nil;
+		MIDIIn.sysrt = nil;
+		app[\synths][\resonator] !? { |node| node.free };
+		app[\synths][\resonator] = nil;
+		app[\groups][\voices] !? { |node| node.free };
+		app[\groups][\voices] = nil;
+		app[\freeSamples].value;
+		app[\buses][\drum] !? { |bus| bus.free };
+		app[\buses][\drum] = nil;
+		win = app[\gui][\window];
+		app[\gui][\window] = nil;
+		{
+			app[\closeEditors].value;
+			app[\closeDialogs].value;
+			if(closeWindow and: { win.notNil and: { win.isClosed.not } }) {
+				win.onClose = nil;
+				win.close;
+			};
+		}.defer;
 	};
-	~app[\closing] = false;
 };

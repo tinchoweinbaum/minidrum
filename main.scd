@@ -15,6 +15,7 @@ Re-evaluating the block shuts the previous session down first.
 
 (
 var dir = thisProcess.nowExecutingPath !? { |path| path.dirname };
+var app, active;
 
 if (dir.isNil) {
 	"minidrum: save this file and evaluate it from the saved document.".error;
@@ -22,15 +23,24 @@ if (dir.isNil) {
 	if (~app.notNil and: { ~app[\shutdown].notNil }) {
 		~app[\shutdown].value;
 	};
+	(dir +/+ "state.scd").load;
+	(dir +/+ "sequencer.scd").load;
+	app = ~app;
+	active = { (~app === app) and: { app[\session].notNil } };
 	s.waitForBoot {
-		(dir +/+ "state.scd").load;
-		(dir +/+ "synths.scd").load;
-		s.sync;
-		~app[\initEngine].value;
-		(dir +/+ "sequencer.scd").load;
-		(dir +/+ "midi.scd").load;
-		(dir +/+ "gui.scd").load;
-		"minidrum ready. Minilogue is clock master. TEST runs at 120 BPM.".postln;
+		if(active.value) {
+			(dir +/+ "synths.scd").load;
+			(dir +/+ "samples.scd").load;
+			s.sync;
+			// A second evaluation can replace this session at either yield.
+			if(active.value) {
+				app[\initEngine].value;
+				(dir +/+ "midi.scd").load;
+				(dir +/+ "editor.scd").load;
+				(dir +/+ "gui.scd").load;
+				"minidrum ready. Minilogue is clock master. TEST runs at 120 BPM.".postln;
+			};
+		};
 	};
 };
 )
