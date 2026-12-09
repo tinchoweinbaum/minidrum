@@ -48,7 +48,7 @@ recordHit = { |track, expected|
 };
 
 s.waitForBoot({
-	var mono, stereo, repeat, old, buffers;
+	var mono, stereo, repeat, old, buffers, request;
 	var rate = (s.sampleRate / 2).asInteger, status = 0;
 	try {
 		paths.do { |path, i|
@@ -64,6 +64,13 @@ s.waitForBoot({
 		s.sync;
 		[nil, tmp, dir +/+ "state.scd", paths[2]].do { |bad| ~app[\addSample].value(bad) };
 		waitUntil.value({ errors.size == 4 });
+		// Pass language-side validation, then lose the file before scsynth
+		// gets /b_allocRead. This never runs a Buffer.read completion action.
+		File.copy(paths[0], tmp);
+		request = s.makeBundle(false, { ~app[\addSample].value(tmp) });
+		File.delete(tmp);
+		s.listSendBundle(nil, request);
+		waitUntil.value({ errors.size == 5 });
 		check.value(~app[\tracks].isEmpty, "Invalid file created a track");
 
 		[paths[0], paths[1], paths[0]].do { |path| ~app[\addSample].value(path) };
