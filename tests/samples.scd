@@ -48,7 +48,7 @@ recordHit = { |track, expected|
 };
 
 s.waitForBoot({
-	var mono, stereo, repeat, old, buffers, request;
+	var mono, stereo, repeat, old, buffers, request, pickerPath;
 	var rate = (s.sampleRate / 2).asInteger, status = 0;
 	try {
 		paths.do { |path, i|
@@ -76,10 +76,13 @@ s.waitForBoot({
 		waitUntil.value({ errors.size == 5 });
 		check.value(~app[\tracks].isEmpty, "Invalid file created a track");
 
-		[paths[0], paths[1], paths[0]].do { |path| ~app[\addSample].value(path) };
+		// Qt may return C:/... instead of C:\... on Windows. Both spellings
+		// must read the same file, but each import still owns a separate row.
+		pickerPath = if(Platform.name == \windows) { paths[0].replace("\\", "/") } { paths[0] };
+		[pickerPath, paths[1], paths[0]].do { |path| ~app[\addSample].value(path) };
 		waitUntil.value({ ~app[\tracks].size == 3 });
-		#mono, repeat = ~app[\tracks].select { |tr| tr[\path] == paths[0] };
-		stereo = ~app[\tracks].detect { |tr| tr[\path] == paths[1] };
+		#mono, repeat = ~app[\tracks].select { |tr| tr[\path] == File.realpath(paths[0]) };
+		stereo = ~app[\tracks].detect { |tr| tr[\path] == File.realpath(paths[1]) };
 		check.value(mono[\name] != repeat[\name], "Repeated file reused track name");
 		~app[\tracks].do { |tr| check.value(~app[\patterns][tr[\name]] == (0 ! 16), "Pattern not blank") };
 		recordHit.value(mono, [0.25, 0.25]);

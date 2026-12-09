@@ -57,13 +57,15 @@ install = { |buf|
 };
 
 app[\addSample] = { |path|
-	var file, buf;
+	var file, buf, resolved;
 	if(active.value) {
 		try {
 			if(path.isString.not or: { path.isEmpty }) { Error("Choose an audio file.").throw };
-			path = path.standardizePath.absolutePath;
-			if(File.exists(path).not) { Error("File not found: " ++ path.basename).throw };
-			if(File.type(path) == \symlink) { path = File.realpath(path) };
+			// Resolve via the filesystem: SC 3.13's String:absolutePath on
+			// Windows can prefix the working directory to Qt paths like C:/kit/hit.wav.
+			resolved = File.realpath(path.standardizePath);
+			if(resolved.isNil) { Error("File not found: " ++ path.basename).throw };
+			path = resolved;
 			if(File.type(path) != \regular) { Error("Not a regular file: " ++ path.basename).throw };
 			file = SoundFile.openRead(path);
 			if(file.isNil) { Error("Unreadable audio file: " ++ path.basename).throw };
