@@ -1,10 +1,10 @@
 /*
-synths.scd — SynthDefs and the audio graph.
+synths.scd — Audio graph, waveguide resonator, and instrument loader.
 
 Signal flow (node order on the server):
 
   voice group (head)
-      kick / snare / hat, each with doneAction: 2
+      voices loaded from instruments/, each with doneAction: 2
       Out -> stereo audio bus ~app[\buses][\drum]
   \waveguide (immediately after the voice group)
       In from that bus
@@ -58,46 +58,35 @@ upstream of the resonator. They never write to the hardware outputs.
 };
 CmdPeriod.add(~app[\onCmdPeriod]);
 
-// --- Kick: pitched sine + triangle, exponential drop, fold, tanh -----------
-SynthDef(\kick, { |out = 0, freq = 48, decay = 0.35, fold = 0.45, drive = 2.2, amp = 0.9, pan = 0|
-	var ampEnv = EnvGen.kr(Env.perc(0.001, decay), doneAction: 2);
-	var pitch = EnvGen.kr(Env([freq * 8, freq], [0.04], \exp));
-	var osc = (SinOsc.ar(pitch) + LFTri.ar(pitch)) * 0.5;
-	// fold is 0–1. A lower fold2 threshold folds harder.
-	var thresh = fold.linlin(0, 1, 0.9, 0.08);
-	var shaped = tanh(osc.fold2(thresh) * drive);
-	Out.ar(out, Pan2.ar(shaped * ampEnv * amp, pan));
-}).add;
+// --- Load individual percussion voices from instruments/*.scd --------------
+{
+	var baseDir = thisProcess.nowExecutingPath !? { |path| path.dirname };
+	var instrumentsDir, loaded, allFiles;
 
-// --- Snare: sine body + band-passed noise, then fold and tanh --------------
-SynthDef(\snare, {
-	|out = 0, freq = 180, decay = 0.2, noiseDecay = 0.14, fold = 0.4, rq = 0.4, amp = 0.7, pan = 0|
-	var bodyEnv = EnvGen.kr(Env.perc(0.001, decay), doneAction: 2);
-	var noiseEnv = EnvGen.kr(Env.perc(0.001, noiseDecay));
-	var pitch = EnvGen.kr(Env([freq * 2.2, freq], [0.03], \exp));
-	var body = SinOsc.ar(pitch);
-	var noise = BPF.ar(WhiteNoise.ar, freq * 12, rq);
-	var mixed = (body * 0.7) + (noise * noiseEnv);
-	var thresh = fold.linlin(0, 1, 0.85, 0.07);
-	var shaped = tanh(mixed.fold2(thresh) * 1.6);
-	Out.ar(out, Pan2.ar(shaped * bodyEnv * amp, pan));
-}).add;
+	if (baseDir.notNil) {
+		instrumentsDir = baseDir +/+ "instruments";
+		loaded = Set.new;
 
-// --- Hat: high-passed noise + detuned pulses, then fold and tanh -----------
-SynthDef(\hat, { |out = 0, freq = 320, decay = 0.07, fold = 0.35, hpf = 7000, amp = 0.4, pan = 0.15|
-	var ampEnv = EnvGen.kr(Env.perc(0.001, decay, 1, -4), doneAction: 2);
-	var noise = HPF.ar(WhiteNoise.ar, hpf);
-	var metal = Mix([
-		Pulse.ar(freq * 2.03, 0.3),
-		Pulse.ar(freq * 3.0, 0.42),
-		Pulse.ar(freq * 4.97, 0.55),
-		Pulse.ar(freq * 7.41, 0.25)
-	]) * 0.18;
-	var mixed = (noise * 0.55) + metal;
-	var thresh = fold.linlin(0, 1, 0.8, 0.05);
-	var shaped = tanh(mixed.fold2(thresh) * 1.8);
-	Out.ar(out, Pan2.ar(shaped * ampEnv * amp, pan));
-}).add;
+		// Load preferred order first so track rows stay predictable.
+		(~app[\instrumentOrder] ? []).do { |filename|
+			var filePath = instrumentsDir +/+ filename;
+			if (File.exists(filePath)) {
+				filePath.load;
+				loaded.add(filename);
+			};
+		};
+
+		// Auto-load any additional instruments dropped into instruments/.
+		allFiles = (instrumentsDir +/+ "*.scd").pathMatch.sort;
+		allFiles.do { |filePath|
+			var filename = filePath.basename;
+			if (loaded.includes(filename).not) {
+				filePath.load;
+				loaded.add(filename);
+			};
+		};
+	};
+}.value;
 
 // --- Persistent waveguide. delay time must stay inside maxdelaytime (0.1) --
 SynthDef(\waveguide, { |inBus = 0, out = 0, tune = 0.012, decay = 1.2, body = 1800, mix = 0.35|

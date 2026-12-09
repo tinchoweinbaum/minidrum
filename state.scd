@@ -1,9 +1,9 @@
 /*
 state.scd — Shared application state.
 
-Everything the other files need lives on ~app. Adding a voice later is one
-entry in ~app[\tracks] (the name must match a SynthDef) plus that SynthDef.
-Patterns, step buttons, and track rows are built by walking this list.
+Everything the other files need lives on ~app. Individual instruments live in
+the instruments/ folder and register themselves via ~app[\registerInstrument].
+Patterns, step buttons, and track rows are built dynamically from ~app[\tracks].
 */
 
 ~app = IdentityDictionary.new;
@@ -13,36 +13,42 @@ Patterns, step buttons, and track rows are built by walking this list.
 // MIDI clock is 24 pulses per quarter note. A 16th note is 24/4 = 6 pulses.
 ~app[\ppqnDiv] = 6;
 
-~app[\tracks] = [
-	(
-		name: \kick,
-		label: "KICK",
-		color: Color.fromHexString("E8A838"),
-		defaults: (freq: 48, decay: 0.35, fold: 0.45, drive: 2.2, amp: 0.9, pan: 0)
-	),
-	(
-		name: \snare,
-		label: "SNARE",
-		color: Color.fromHexString("E25B45"),
-		defaults: (freq: 180, decay: 0.2, noiseDecay: 0.14, fold: 0.4, rq: 0.4, amp: 0.7, pan: 0)
-	),
-	(
-		name: \hat,
-		label: "HAT",
-		color: Color.fromHexString("3EC8C5"),
-		defaults: (freq: 320, decay: 0.07, fold: 0.35, hpf: 7000, amp: 0.4, pan: 0.15)
-	)
-];
+// Preferred load order for instruments/*.scd. Any additional .scd files placed
+// in instruments/ are loaded automatically after these in alphabetical order.
+~app[\instrumentOrder] = ["kick.scd", "snare.scd", "hat.scd"];
 
+~app[\tracks] = List.new;
 ~app[\patterns] = IdentityDictionary.new;
-~app[\tracks].do { |tr|
-	~app[\patterns][tr[\name]] = Array.fill(~app[\steps], { 0 });
-};
 
-// A short pattern so the first pass is audible. Buttons overwrite these.
-[0, 4, 8, 12].do { |i| ~app[\patterns][\kick][i] = 1 };
-[4, 12].do { |i| ~app[\patterns][\snare][i] = 1 };
-~app[\patterns][\hat] = Array.fill(~app[\steps], { 1 });
+// Called by each instruments/*.scd file. If the instrument is already loaded,
+// updates its metadata/defaults in place so live edits preserve the pattern.
+~app[\registerInstrument] = { |spec|
+	var name = spec[\name];
+	var existing = ~app[\tracks].detect { |tr| tr[\name] == name };
+	var pattern;
+
+	if (existing.notNil) {
+		existing[\label] = spec[\label] ? existing[\label];
+		existing[\color] = spec[\color] ? existing[\color];
+		existing[\defaults] = spec[\defaults] ? existing[\defaults];
+	} {
+		~app[\tracks].add((
+			name: name,
+			label: spec[\label] ? name.asString.toUpper,
+			color: spec[\color] ? Color.fromHexString("E8A838"),
+			defaults: spec[\defaults] ? ()
+		));
+		pattern = Array.fill(~app[\steps], { 0 });
+		spec[\initialSteps] !? { |indices|
+			indices.do { |i|
+				if ((i >= 0) and: { i < ~app[\steps] }) {
+					pattern[i] = 1;
+				};
+			};
+		};
+		~app[\patterns][name] = pattern;
+	};
+};
 
 ~app[\step] = 0;
 ~app[\tick] = 0;

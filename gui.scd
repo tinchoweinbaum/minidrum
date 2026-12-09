@@ -156,9 +156,9 @@ button) are deferred the same way.
 
 	win = Window("minidrum", Rect(80, 60, winW, winH));
 	buttons = IdentityDictionary.new;
-	readouts = Array.new;
-	sections = Array.new;
-	trackLabels = Array.new;
+	readouts = List.new;
+	sections = List.new;
+	trackLabels = List.new;
 
 	~app[\gui][\window] = win;
 	~app[\gui][\buttons] = buttons;
