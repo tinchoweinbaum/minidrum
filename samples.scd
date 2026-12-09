@@ -62,7 +62,8 @@ app[\addSample] = { |path|
 		try {
 			if(path.isString.not or: { path.isEmpty }) { Error("Choose an audio file.").throw };
 			path = path.standardizePath.absolutePath;
-			if(File.type(path.realPath ? path) != \regular) { Error("Not a file: " ++ path).throw };
+			if(File.type(path) == \symlink) { path = File.realpath(path) };
+			if(path.isNil or: { File.type(path) != \regular }) { Error("Choose a regular file.").throw };
 			file = SoundFile.openRead(path);
 			if(file.isNil) { Error("Unreadable audio file: " ++ path.basename).throw };
 			file.close;
