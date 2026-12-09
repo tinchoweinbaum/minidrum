@@ -1,0 +1,90 @@
+/*
+sequencer.scd — Step advance, voice triggering, and the 120 BPM test clock.
+
+The MIDI slave and the test clock both call triggerCurrentStep. They do not
+run together: the test clock clears ~app[\playing], and MIDI Start/Continue
+stops the test clock.
+*/
+
+~app[\triggerCurrentStep] = {
+	var step = ~app[\step];
+	var bus = ~app[\buses][\drum];
+	var group = ~app[\groups][\voices];
+
+	if (bus.notNil and: { group.notNil }) {
+		~app[\tracks].do { |tr|
+			if (~app[\patterns][tr[\name]][step] == 1) {
+				Synth.head(group, tr[\name], [\out, bus] ++ tr[\defaults].asPairs);
+			};
+		};
+	};
+	~app[\updatePlayhead].value(step);
+};
+
+~app[\advanceStep] = {
+	~app[\step] = (~app[\step] + 1).wrap(0, ~app[\steps] - 1);
+};
+
+~app[\resetTransport] = {
+	~app[\step] = 0;
+	~app[\tick] = 0;
+	~app[\updatePlayhead].value(0);
+};
+
+~app[\stopTestClock] = { |updateGui = true|
+	~app[\testMode] = false;
+	~app[\testRoutine] !? { |routine| routine.stop };
+	~app[\testRoutine] = nil;
+	~app[\testClock] !? { |clock| clock.stop };
+	~app[\testClock] = nil;
+	if (updateGui == true) { ~app[\syncTestButton].value };
+};
+
+~app[\startTestClock] = {
+	// Drop any previous routine first, without flashing the button off.
+	~app[\stopTestClock].value(false);
+	// MIDI clock must not advance steps while this clock owns the transport.
+	~app[\playing] = false;
+	~app[\testMode] = true;
+	~app[\updateStatus].value("TEST 120 BPM");
+	~app[\syncTestButton].value;
+	// Tempo 2 = 120 quarter-notes per minute. 0.25 beats is one 16th note.
+	// The routine is stored before it is scheduled: Routine.play does not
+	// return the routine. delta 0 runs on the next clock pass. The default
+	// quant of Routine.play is one beat, which would wait for a downbeat.
+	~app[\testClock] = TempoClock.new(120 / 60);
+	~app[\testRoutine] = Routine({
+		inf.do {
+			~app[\triggerCurrentStep].value;
+			~app[\advanceStep].value;
+			0.25.wait;
+		};
+	});
+	~app[\testClock].sched(0, ~app[\testRoutine]);
+};
+
+~app[\shutdown] = { |closeWindow = true|
+	var win;
+	if (~app[\closing] == true) { ^nil };
+	~app[\closing] = true;
+	~app[\playing] = false;
+	~app[\session] = nil;
+	~app[\stopTestClock].value(false);
+	~app[\onCmdPeriod] !? { |func| CmdPeriod.remove(func) };
+	~app[\onCmdPeriod] = nil;
+	MIDIIn.sysrt = nil;
+	~app[\synths][\resonator] !? { |node| node.free };
+	~app[\synths][\resonator] = nil;
+	~app[\groups][\voices] !? { |node| node.free };
+	~app[\groups][\voices] = nil;
+	~app[\buses][\drum] !? { |bus| bus.free };
+	~app[\buses][\drum] = nil;
+	win = ~app[\gui][\window];
+	~app[\gui][\window] = nil;
+	if (closeWindow and: { win.notNil and: { win.isClosed.not } }) {
+		// Clear the handler first so close does not call shutdown again.
+		win.onClose = nil;
+		win.close;
+	};
+	~app[\closing] = false;
+};
