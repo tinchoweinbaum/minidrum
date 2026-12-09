@@ -64,6 +64,9 @@ s.waitForBoot({
 		s.sync;
 		[nil, tmp, dir +/+ "state.scd", paths[2]].do { |bad| ~app[\addSample].value(bad) };
 		waitUntil.value({ errors.size == 4 });
+		["Choose an audio file", "File not found", "Unreadable audio file", "mono or stereo"].do { |reason|
+			check.value(errors.any { |msg| msg.contains(reason) }, "Missing error detail: " ++ reason);
+		};
 		// Pass language-side validation, then lose the file before scsynth
 		// gets /b_allocRead. This never runs a Buffer.read completion action.
 		File.copy(paths[0], tmp);

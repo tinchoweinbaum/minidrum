@@ -62,8 +62,9 @@ app[\addSample] = { |path|
 		try {
 			if(path.isString.not or: { path.isEmpty }) { Error("Choose an audio file.").throw };
 			path = path.standardizePath.absolutePath;
+			if(File.exists(path).not) { Error("File not found: " ++ path.basename).throw };
 			if(File.type(path) == \symlink) { path = File.realpath(path) };
-			if(path.isNil or: { File.type(path) != \regular }) { Error("Choose a regular file.").throw };
+			if(File.type(path) != \regular) { Error("Not a regular file: " ++ path.basename).throw };
 			file = SoundFile.openRead(path);
 			if(file.isNil) { Error("Unreadable audio file: " ++ path.basename).throw };
 			file.close;
@@ -95,7 +96,7 @@ app[\addSample] = { |path|
 			}.fork(SystemClock);
 		} { |err|
 			if(buf.notNil) { pending.remove(buf); release.value(buf) };
-			notify.value(\sampleError, err.what ? err.errorString);
+			notify.value(\sampleError, err.errorString);
 		};
 	};
 };
