@@ -35,7 +35,15 @@ if (dir.isNil) {
 			// A second evaluation can replace this session at either yield.
 			if(active.value) {
 				app[\initEngine].value;
-				(dir +/+ "midi.scd").load;
+				// The sound editor and TEST clock also work on audio-only systems
+				// (for example Linux without an ALSA sequencer device).
+				try {
+					(dir +/+ "midi.scd").load;
+				} { |err|
+					if (err.isKindOf(PrimitiveFailedError) and: { err.receiver === MIDIClient }) {
+						"MIDI unavailable; use TEST to play the pattern.".warn;
+					} { err.throw };
+				};
 				(dir +/+ "editor.scd").load;
 				(dir +/+ "gui.scd").load;
 				"minidrum ready. Minilogue is clock master. TEST runs at 120 BPM.".postln;
