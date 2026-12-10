@@ -31,12 +31,16 @@ Patterns, step buttons, and track rows are built dynamically from ~app[\tracks].
 		existing[\label] = spec[\label] ? existing[\label];
 		existing[\color] = spec[\color] ? existing[\color];
 		existing[\defaults] = spec[\defaults] ? existing[\defaults];
+		existing[\params] = spec[\params] ? existing[\params];
+		~app[\refreshEditor].value(existing);
 	} {
 		~app[\tracks].add((
 			name: name,
+			kind: \synth,
 			label: spec[\label] ? name.asString.toUpper,
 			color: spec[\color] ? Color.fromHexString("E8A838"),
-			defaults: spec[\defaults] ? ()
+			defaults: spec[\defaults] ? (),
+			params: spec[\params] ? []
 		));
 		pattern = Array.fill(~app[\steps], { 0 });
 		spec[\initialSteps] !? { |indices|
@@ -48,6 +52,12 @@ Patterns, step buttons, and track rows are built dynamically from ~app[\tracks].
 		};
 		~app[\patterns][name] = pattern;
 	};
+	~app[\refreshTracks].value;
+};
+
+~app[\clearSteps] = {
+	~app[\patterns].do { |pattern| pattern.fill(0) };
+	~app[\refreshTracks].value;
 };
 
 ~app[\step] = 0;
@@ -57,19 +67,7 @@ Patterns, step buttons, and track rows are built dynamically from ~app[\tracks].
 ~app[\statusText] = "STOPPED";
 ~app[\closing] = false;
 
-~app[\theme] = \dark;
-~app[\themes] = IdentityDictionary.new;
-~app[\themes][\dark] = (
-	window: Color.fromHexString("16161A"),
-	panel: Color.fromHexString("2A2A32"),
-	text: Color.fromHexString("F2F2F4"),
-	muted: Color.fromHexString("9A9AA6"),
-	stepOff: Color.fromHexString("2E2E36"),
-	downbeatOff: Color.fromHexString("3C3C4A"),
-	playhead: Color.fromHexString("F4F4F6"),
-	onText: Color.fromHexString("1A1A1E")
-);
-~app[\themes][\light] = (
+~app[\colors] = (
 	window: Color.fromHexString("F4F1EA"),
 	panel: Color.fromHexString("E4DDD2"),
 	text: Color.fromHexString("1C1C22"),
@@ -79,50 +77,6 @@ Patterns, step buttons, and track rows are built dynamically from ~app[\tracks].
 	playhead: Color.fromHexString("1C1C22"),
 	onText: Color.fromHexString("1A1A1E")
 );
-
-// Waveguide controls. tune and decay are seconds; body is Hz; mix is 0–1.
-~app[\resonator] = (
-	tune: 0.012,
-	decay: 1.2,
-	body: 1800,
-	mix: 0.35
-);
-
-// Slider rows. warp \exp uses linexp; \lin uses linlin. min must stay above 0 for \exp.
-~app[\resonatorSpecs] = [
-	(
-		key: \tune,
-		label: "TUNE",
-		min: 0.001,
-		max: 0.04,
-		warp: \exp,
-		format: { |val| (val * 1000).round(0.1).asString ++ " ms" }
-	),
-	(
-		key: \decay,
-		label: "DECAY",
-		min: 0.05,
-		max: 3.0,
-		warp: \exp,
-		format: { |val| val.round(0.01).asString ++ " s" }
-	),
-	(
-		key: \body,
-		label: "BODY",
-		min: 200,
-		max: 8000,
-		warp: \exp,
-		format: { |val| val.round(1).asString ++ " Hz" }
-	),
-	(
-		key: \mix,
-		label: "MIX",
-		min: 0,
-		max: 1,
-		warp: \lin,
-		format: { |val| (val * 100).round(1).asString ++ "%" }
-	)
-];
 
 ~app[\buses] = IdentityDictionary.new;
 ~app[\groups] = IdentityDictionary.new;
@@ -146,7 +100,8 @@ Patterns, step buttons, and track rows are built dynamically from ~app[\tracks].
 	~app[\statusText] = text;
 };
 ~app[\syncTestButton] = {};
-~app[\paintPlayhead] = {};
-~app[\paintTheme] = {};
-~app[\applyTheme] = {};
+~app[\refreshTracks] = {};
+~app[\refreshEditor] = {};
+~app[\closeEditors] = {};
+~app[\closeDialogs] = {};
 ~app[\shutdown] = {};
