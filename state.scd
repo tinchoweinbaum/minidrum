@@ -78,50 +78,6 @@ Patterns, step buttons, and track rows are built dynamically from ~app[\tracks].
 	onText: Color.fromHexString("1A1A1E")
 );
 
-// Waveguide controls. tune and decay are seconds; body is Hz; mix is 0–1.
-~app[\resonator] = (
-	tune: 0.012,
-	decay: 1.2,
-	body: 1800,
-	mix: 0.35
-);
-
-// Slider rows. warp \exp uses linexp; \lin uses linlin. min must stay above 0 for \exp.
-~app[\resonatorSpecs] = [
-	(
-		key: \tune,
-		label: "TUNE",
-		min: 0.001,
-		max: 0.04,
-		warp: \exp,
-		format: { |val| (val * 1000).round(0.1).asString ++ " ms" }
-	),
-	(
-		key: \decay,
-		label: "DECAY",
-		min: 0.05,
-		max: 3.0,
-		warp: \exp,
-		format: { |val| val.round(0.01).asString ++ " s" }
-	),
-	(
-		key: \body,
-		label: "BODY",
-		min: 200,
-		max: 8000,
-		warp: \exp,
-		format: { |val| val.round(1).asString ++ " Hz" }
-	),
-	(
-		key: \mix,
-		label: "MIX",
-		min: 0,
-		max: 1,
-		warp: \lin,
-		format: { |val| (val * 100).round(1).asString ++ "%" }
-	)
-];
-
 ~app[\buses] = IdentityDictionary.new;
 ~app[\groups] = IdentityDictionary.new;
 ~app[\synths] = IdentityDictionary.new;

@@ -23,32 +23,41 @@ app[\styleWindow] = { |win|
 
 app[\updatePlayhead] = { |step|
 	onUI.value {
-		gui[\playhead].do { |view, i|
-			view.background = if (i == step) { colors[\playhead] } {
-				if ((i % 4) == 0) { colors[\downbeatOff] } { colors[\stepOff] }
+		gui[\playhead] !? { |heads|
+			heads.do { |view, i|
+				if (view.notNil and: { view.isClosed.not }) {
+					view.background = if (i == step) { colors[\playhead] } {
+						if ((i % 4) == 0) { colors[\downbeatOff] } { colors[\stepOff] }
+					};
+					view.stringColor = if (i == step) { colors[\window] } { colors[\muted] };
+				};
 			};
-			view.stringColor = if (i == step) { colors[\window] } { colors[\muted] };
 		};
 	};
 };
 app[\updateStatus] = { |text|
 	app[\statusText] = text;
-	onUI.value { gui[\status] !? { |v| v.string = app[\statusText] } };
+	onUI.value { gui[\status] !? { |v| if (v.isClosed.not) { v.string = app[\statusText] } } };
 };
 app[\syncTestButton] = {
-	onUI.value { gui[\testButton] !? { |b| b.value = app[\testMode].asInteger } };
+	onUI.value {
+		gui[\testButton] !? { |b|
+			if (b.isClosed.not) { b.value = app[\testMode].asInteger };
+		};
+	};
 };
 
 onUI.value {
 	var margin = 16, labelW = 136, stepW = 32, gap = 4, rowH = 34;
 	var steps = app[\steps], gridW = ((stepW + gap) * steps) - gap;
 	var gridX = margin + labelW, width = gridX + gridW + margin + 16;
-	var tracksY = 96, tracksH = rowH * 6, resY = tracksY + tracksH + 10;
+	var tracksY = 96, tracksH = rowH * 8;
+	var winH = tracksY + tracksH + margin;
 	var win, scroll, content, confirm, fileDialog, buildRows, contextFor;
-	var info, hint = "Right-click a synth to edit its sound, or a sample to remove it.";
+	var info, hint = "Right-click a track: Edit sound… for synths, Remove sample for samples.";
 	var label, button;
 
-	win = Window("minidrum", Rect(0, 0, width, resY + 36 + (app[\resonatorSpecs].size * 32))
+	win = Window("minidrum", Rect(0, 0, width, winH)
 		.center_(Window.availableBounds.center), false);
 	gui[\window] = win;
 	app[\styleWindow].value(win);
@@ -69,6 +78,8 @@ onUI.value {
 				if (app[\session].notNil) {
 					info.string = hint;
 					info.toolTip = hint;
+					// Import on AppClock after the dialog returns; TEST may be
+					// advancing steps at the same time.
 					app[\addSample].value(path);
 				};
 			}, { fileDialog = nil });
@@ -115,60 +126,53 @@ onUI.value {
 	scroll = ScrollView(win, Rect(margin, tracksY, width - (margin * 2), tracksH))
 		.hasBorder_(false).hasHorizontalScroller_(false).background_(colors[\window]);
 	content = CompositeView(scroll, Rect(0, 0, labelW + gridW, 1));
+	// Native Qt context menus work on labels and step buttons on every platform.
+	// A raw mouseDownAction on Button was easy to miss and failed for some users.
 	contextFor = { |track, owner|
-		if (track[\kind] == \sample) {
-			var remove = MenuAction("Remove sample", { app[\removeSample].value(track[\name]) });
-			remove.setParent(owner);
-			{ |view| view.setContextMenuActions(remove) }
+		var action = if (track[\kind] == \sample) {
+			MenuAction("Remove sample", { app[\removeSample].value(track[\name]) })
 		} {
-			{ |view|
-				view.mouseDownAction = { |v, x, y, mods, btn|
-					if (btn == 1) { app[\openEditor].value(track); true } { nil }
-				};
-			}
-		}
+			MenuAction("Edit sound…", { app[\openEditor].value(track) })
+		};
+		action.setParent(owner);
+		{ |view| view.setContextMenuActions(action) }
 	};
 	buildRows = {
-		var origin = scroll.visibleOrigin;
-		content.removeAll;
-		content.bounds = Rect(0, 0, labelW + gridW, (app[\tracks].size * rowH).max(1));
-		gui[\buttons] = IdentityDictionary.new;
-		app[\tracks].do { |tr, row|
-			var name = tr[\name], y = row * rowH;
-			var caption = label.value(content, Rect(9, y, labelW - 13, 28), tr[\label]);
-			var context = contextFor.value(tr, caption);
-			context.value(StaticText(content, Rect(0, y + 3, 4, 22)).background_(tr[\color]));
-			context.value(caption.toolTip_(tr[\label]));
-			gui[\buttons][name] = Array.fill(steps, { |i|
-				var off = if ((i % 4) == 0) { colors[\downbeatOff] } { colors[\stepOff] };
-				var b = Button(content, Rect(labelW + (i * (stepW + gap)), y, stepW, 28))
-					.states_([["", colors[\text], off], ["●", colors[\onText], tr[\color]]])
-					.value_(app[\patterns][name][i])
-					.action_({ |btn| app[\patterns][name][i] = btn.value });
-				context.value(b);
-				b
-			});
-		};
-		scroll.visibleOrigin = origin;
+		var origin, tracks;
+		if (gui[\rebuilding] == true) { ^nil };
+		gui[\rebuilding] = true;
+		protect {
+			origin = scroll.visibleOrigin;
+			tracks = app[\tracks].asArray;
+			// Drop button refs before destroying widgets so a late TEST tick cannot
+			// touch a view that is about to be freed.
+			gui[\buttons] = IdentityDictionary.new;
+			content.children.copy.do { |child| child.remove };
+			content.bounds = Rect(0, 0, labelW + gridW, (tracks.size * rowH).max(1));
+			tracks.do { |tr, row|
+				var name = tr[\name], y = row * rowH;
+				var caption = label.value(content, Rect(9, y, labelW - 13, 28), tr[\label]);
+				var context = contextFor.value(tr, caption);
+				context.value(StaticText(content, Rect(0, y + 3, 4, 22)).background_(tr[\color]));
+				context.value(caption.toolTip_(tr[\label] ++ " — right-click"));
+				gui[\buttons][name] = Array.fill(steps, { |i|
+					var off = if ((i % 4) == 0) { colors[\downbeatOff] } { colors[\stepOff] };
+					var pattern = app[\patterns][name] ? Array.fill(steps, 0);
+					var b = Button(content, Rect(labelW + (i * (stepW + gap)), y, stepW, 28))
+						.states_([["", colors[\text], off], ["●", colors[\onText], tr[\color]]])
+						.value_(pattern[i])
+						.action_({ |btn|
+							app[\patterns][name] !? { |pat| pat[i] = btn.value };
+						});
+					context.value(b);
+					b
+				});
+			};
+			scroll.visibleOrigin = origin;
+		} { gui[\rebuilding] = false };
 	};
 	app[\refreshTracks] = { onUI.value(buildRows) };
 	buildRows.value;
-
-	label.value(win, Rect(margin, resY, 250, 22), "SHARED RESONATOR", 11);
-	app[\resonatorSpecs].do { |spec, row|
-		var key = spec[\key], y = resY + 27 + (row * 32), val = app[\resonator][key];
-		var range = ControlSpec(spec[\min], spec[\max], spec[\warp]);
-		var readout = label.value(win, Rect(width - margin - 88, y, 88, 24), spec[\format].value(val));
-		readout.align_(\right);
-		label.value(win, Rect(margin, y, labelW, 24), spec[\label], 9);
-		Slider(win, Rect(gridX, y + 2, gridW - 82, 20)).orientation_(\horizontal)
-			.value_(range.unmap(val)).action_({ |sl|
-				var newValue = range.map(sl.value);
-				app[\resonator][key] = newValue;
-				app[\synths][\resonator] !? { |syn| syn.set(key, newValue) };
-				readout.string = spec[\format].value(newValue);
-			});
-	};
 
 	app[\closeDialogs] = {
 		confirm !? { confirm.close };

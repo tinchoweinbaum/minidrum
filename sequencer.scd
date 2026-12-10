@@ -10,16 +10,20 @@ var app = ~app;
 
 ~app[\triggerCurrentStep] = {
 	var step = ~app[\step];
-	var bus = ~app[\buses][\drum];
+	// Production leaves buses[\drum] unset so voices write dry to hardware 0.
+	var out = ~app[\buses][\drum] ? 0;
 	var group = ~app[\groups][\voices];
+	// Snapshot the list: Add sample can append a row while TEST is advancing.
+	var tracks = ~app[\tracks].asArray;
 
-	if (bus.notNil and: { group.notNil }) {
-		~app[\tracks].do { |tr|
-			if (~app[\patterns][tr[\name]][step] == 1) {
-				if(tr[\kind] == \sample) {
-					~app[\playSample].value(tr, group, bus);
+	if (group.notNil) {
+		tracks.do { |tr|
+			var pattern = ~app[\patterns][tr[\name]];
+			if (pattern.notNil and: { pattern[step] == 1 }) {
+				if (tr[\kind] == \sample) {
+					~app[\playSample].value(tr, group, out);
 				} {
-					Synth.head(group, tr[\name], [\out, bus] ++ tr[\defaults].asPairs);
+					Synth.head(group, tr[\name], [\out, out] ++ tr[\defaults].asPairs);
 				};
 			};
 		};
@@ -71,7 +75,7 @@ var app = ~app;
 
 ~app[\shutdown] = { |closeWindow = true|
 	var win;
-	if(app[\session].notNil) {
+	if (app[\session].notNil) {
 		app[\closing] = true;
 		app[\session] = nil;
 		app[\playing] = false;
@@ -91,7 +95,7 @@ var app = ~app;
 		{
 			app[\closeEditors].value;
 			app[\closeDialogs].value;
-			if(closeWindow and: { win.notNil and: { win.isClosed.not } }) {
+			if (closeWindow and: { win.notNil and: { win.isClosed.not } }) {
 				win.onClose = nil;
 				win.close;
 			};

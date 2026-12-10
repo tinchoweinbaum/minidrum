@@ -103,15 +103,19 @@ app[\addSample] = { |path|
 	};
 };
 
-app[\playSample] = { |track, parent, bus|
+app[\playSample] = { |track, parent, out|
+	var buffer = track[\buffer];
 	// Group only this track's overlapping hits, so removing it can silence
 	// all readers before recycling the buffer without touching another track.
-	if(track[\parent] !== parent) {
+	if (parent.isNil or: { buffer.isNil } or: { buffer.bufnum.isNil }) { ^nil };
+	if (track[\parent] !== parent) {
 		track[\parent] = parent;
 		track[\voices] = Group.head(parent);
 	};
-	Synth.head(track[\voices], track[\synthDef],
-		[\out, bus, \bufnum, track[\buffer]] ++ track[\defaults].asPairs);
+	if (track[\voices].notNil) {
+		Synth.head(track[\voices], track[\synthDef],
+			[\out, out ? 0, \bufnum, buffer] ++ track[\defaults].asPairs);
+	};
 };
 
 app[\removeSample] = { |name|
